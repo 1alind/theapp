@@ -13,8 +13,6 @@ const processBtn = $("processBtn");
 const downloadBtn = $("downloadBtn");
 const progressPanel = $("progressPanel");
 const errorMessage = $("errorMessage");
-const deleteModelBtn = $("deleteModelBtn");
-const modelStorageStatus = $("modelStorageStatus");
 
 let selectedFile = null;
 let originalUrl = null;
@@ -88,47 +86,6 @@ function reset() {
   hideProgress();
   clearError();
   fileInput.value = "";
-}
-function refreshModelStorageStatus() {
-  if (!("caches" in window)) {
-    modelStorageStatus.textContent = "Cache Storage is not supported in this browser.";
-    deleteModelBtn.disabled = true;
-    return;
-  }
-  modelStorageStatus.textContent = "Browser model storage controls ready.";
-  deleteModelBtn.disabled = busy;
-}
-
-async function deleteDownloadedModel() {
-  if (busy || loadingPromise) return;
-  const confirmed = window.confirm("Delete the downloaded AI model cache from this browser? It will download again next time.");
-  if (!confirmed) return;
-  deleteModelBtn.disabled = true;
-  modelStorageStatus.textContent = "Deleting model cache…";
-  clearError();
-  try {
-    if (segmenter && typeof segmenter.dispose === "function") {
-      await segmenter.dispose();
-    }
-    segmenter = null;
-
-    const cacheNames = await caches.keys();
-    const modelCaches = cacheNames.filter(name => name.toLowerCase().includes("transformers"));
-    if (modelCaches.length === 0) {
-      modelStorageStatus.textContent = "No Transformers.js cache found in this browser.";
-    } else {
-      const results = await Promise.all(modelCaches.map(name => caches.delete(name)));
-      const deleted = results.filter(Boolean).length;
-      modelStorageStatus.textContent = deleted
-        ? "Model cache deleted. It will download again next time."
-        : "The browser did not allow the cache to be deleted.";
-    }
-  } catch (error) {
-    console.error(error);
-    modelStorageStatus.textContent = "Delete failed: " + (error?.message || "browser storage error");
-  } finally {
-    deleteModelBtn.disabled = busy;
-  }
 }
 async function loadModel() {
   if (segmenter) return;
@@ -230,8 +187,8 @@ dropzone.addEventListener("drop", (event) => {
 processBtn.addEventListener("click", async () => {
   if (!selectedFile || busy) return;
   busy = true;
+  window.whiteCutModelBusy = true;
   processBtn.disabled = true;
-  deleteModelBtn.disabled = true;
   downloadBtn.disabled = true;
   clearError();
   try {
@@ -253,7 +210,7 @@ processBtn.addEventListener("click", async () => {
   } finally {
     busy = false;
     processBtn.disabled = false;
-    await refreshModelStorageStatus();
+    window.whiteCutModelBusy = false;
   }
 });
 
@@ -267,8 +224,11 @@ downloadBtn.addEventListener("click", () => {
   link.remove();
 });
 
-deleteModelBtn.addEventListener("click", deleteDownloadedModel);
-refreshModelStorageStatus();
+window.whiteCutDisposeModel = async () => {
+  if (segmenter && typeof segmenter.dispose === "function") await segmenter.dispose();
+  segmenter = null;
+};
+window.whiteCutModelBusy = false;
 
 window.addEventListener("beforeunload", () => {
   releaseUrl(originalUrl);
