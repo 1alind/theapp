@@ -1,6 +1,6 @@
-import { AutoModel, AutoProcessor, RawImage, env } from "@huggingface/transformers";
+import { pipeline, RawImage, env } from "@huggingface/transformers";
 
-const MODEL_ID = "wonfy/BiRefNet-ONNX-webgpu";
+const MODEL_ID = "drodriguezgdu/pim-rmbg-birefnet-lite";
 const MAX_FILE_SIZE = 20 * 1024 * 1024;
 const $ = (id) => document.getElementById(id);
 
@@ -17,8 +17,7 @@ const errorMessage = $("errorMessage");
 let selectedFile = null;
 let originalUrl = null;
 let resultUrl = null;
-let model = null;
-let processor = null;
+let segmenter = null;
 let loadingPromise = null;
 let busy = false;
 
@@ -89,7 +88,7 @@ function reset() {
   fileInput.value = "";
 }
 async function loadModel() {
-  if (model && processor) return;
+  if (segmenter) return;
   if (loadingPromise) return loadingPromise;
   loadingPromise = (async () => {
     setProgress("Loading high-quality model", "Downloading BiRefNet HQ (about 520 MB). This is the largest download; your photo is not involved.", 4, "First load");
@@ -101,55 +100,42 @@ async function loadModel() {
         setProgress("Preparing model", "Setting up the image processor…", 82);
       }
     };
-    processor = await AutoProcessor.from_pretrained(MODEL_ID, { progress_callback });
-    try {
-      model = await AutoModel.from_pretrained(MODEL_ID, {
-        device: "webgpu",
-        dtype: "fp32",
-        model_file_name: "model_fp16",
-        progress_callback
-      });
-    } catch (gpuError) {
-      console.warn("WebGPU model load failed; trying WASM:", gpuError);
-      setProgress("Switching to compatibility mode", "WebGPU could not initialize. Trying the slower CPU/WASM backend.", 86);
-      model = await AutoModel.from_pretrained(MODEL_ID, {
-        device: "wasm",
-        dtype: "fp32",
-        model_file_name: "model_fp16",
-        progress_callback
-      });
+    if (!navigator.gpu) {
+      throw new Error("BiRefNet Lite requires WebGPU. Please use a browser with WebGPU enabled.");
     }
+    segmenter = await pipeline("image-segmentation", MODEL_ID, {
+      device: "webgpu",
+      dtype: "fp32",
+      progress_callback
+    });
   })();
   try {
     await loadingPromise;
   } catch (error) {
-    model = null;
-    processor = null;
+    segmenter = null;
     throw error;
   } finally {
     loadingPromise = null;
   }
 }
-function sigmoid(value) {
-  return 1 / (1 + Math.exp(-value));
-}
 async function makeWhiteBackground(file) {
   const imageUrl = URL.createObjectURL(file);
   try {
     const rawImage = await RawImage.fromURL(imageUrl);
-    const { pixel_values } = await processor(rawImage);
-    const output = await model({ input_image: pixel_values });
-    const tensor = output.output_image;
-    const maskWidth = tensor.dims[tensor.dims.length - 1];
-    const maskHeight = tensor.dims[tensor.dims.length - 2];
+    const segments = await segmenter(rawImage);
+    if (!segments || !segments.length || !segments[0].mask) throw new Error("No foreground mask returned.");
+    const mask = segments[0].mask;
+    const maskWidth = mask.width;
+    const maskHeight = mask.height;
+    const maskChannels = mask.channels || 1;
     const maskCanvas = document.createElement("canvas");
     maskCanvas.width = maskWidth;
     maskCanvas.height = maskHeight;
     const maskCtx = maskCanvas.getContext("2d", { willReadFrequently: true });
     const maskImage = maskCtx.createImageData(maskWidth, maskHeight);
-    const values = tensor.data;
+    const values = mask.data;
     for (let i = 0; i < maskWidth * maskHeight; i++) {
-      const alpha = Math.round(sigmoid(values[i]) * 255);
+      const alpha = maskChannels === 1 ? values[i] : values[i * maskChannels];
       const p = i * 4;
       maskImage.data[p] = 255;
       maskImage.data[p + 1] = 255;
