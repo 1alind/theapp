@@ -1,0 +1,242 @@
+import { AutoModel, AutoProcessor, RawImage, env } from "@huggingface/transformers";
+
+const MODEL_ID = "wonfy/BiRefNet-ONNX-webgpu";
+const MAX_FILE_SIZE = 20 * 1024 * 1024;
+const $ = (id) => document.getElementById(id);
+
+const fileInput = $("fileInput");
+const dropzone = $("dropzone");
+const editor = $("editor");
+const originalPreview = $("originalPreview");
+const resultPreview = $("resultPreview");
+const processBtn = $("processBtn");
+const downloadBtn = $("downloadBtn");
+const progressPanel = $("progressPanel");
+const errorMessage = $("errorMessage");
+
+let selectedFile = null;
+let originalUrl = null;
+let resultUrl = null;
+let model = null;
+let processor = null;
+let loadingPromise = null;
+let busy = false;
+
+env.allowLocalModels = false;
+env.useBrowserCache = true;
+
+function showError(message) {
+  errorMessage.textContent = message;
+  errorMessage.hidden = false;
+}
+function clearError() {
+  errorMessage.hidden = true;
+  errorMessage.textContent = "";
+}
+function setProgress(status, detail, percent = 0, hint = "") {
+  progressPanel.hidden = false;
+  $("statusText").textContent = status;
+  $("statusDetail").textContent = detail;
+  $("progressBar").style.width = Math.max(0, Math.min(100, percent)) + "%";
+  $("progressText").textContent = hint || (percent ? Math.round(percent) + "%" : "Please keep this tab open");
+}
+function hideProgress() {
+  progressPanel.hidden = true;
+}
+function releaseUrl(url) {
+  if (url) URL.revokeObjectURL(url);
+}
+function openEditor(file) {
+  clearError();
+  if (!file || !file.type.startsWith("image/")) {
+    showError("Please choose a valid image file.");
+    return;
+  }
+  if (file.size > MAX_FILE_SIZE) {
+    showError("This image is larger than 20 MB. Please choose a smaller file.");
+    return;
+  }
+  selectedFile = file;
+  releaseUrl(originalUrl);
+  releaseUrl(resultUrl);
+  resultUrl = null;
+  originalUrl = URL.createObjectURL(file);
+  originalPreview.src = originalUrl;
+  resultPreview.hidden = true;
+  $("resultPlaceholder").hidden = false;
+  $("resultLabel").textContent = "Not processed";
+  $("originalSize").textContent = "";
+  originalPreview.onload = () => {
+    $("originalSize").textContent = originalPreview.naturalWidth + " × " + originalPreview.naturalHeight;
+  };
+  dropzone.hidden = true;
+  editor.hidden = false;
+  downloadBtn.disabled = true;
+  hideProgress();
+}
+function reset() {
+  if (busy) return;
+  selectedFile = null;
+  releaseUrl(originalUrl);
+  releaseUrl(resultUrl);
+  originalUrl = resultUrl = null;
+  originalPreview.removeAttribute("src");
+  resultPreview.removeAttribute("src");
+  editor.hidden = true;
+  dropzone.hidden = false;
+  hideProgress();
+  clearError();
+  fileInput.value = "";
+}
+async function loadModel() {
+  if (model && processor) return;
+  if (loadingPromise) return loadingPromise;
+  loadingPromise = (async () => {
+    setProgress("Loading high-quality model", "Downloading BiRefNet HQ (about 520 MB). This is the largest download; your photo is not involved.", 4, "First load");
+    const progress_callback = (event) => {
+      if (event.status === "progress" && event.total) {
+        const pct = 5 + (event.progress / 100) * 75;
+        setProgress("Downloading model", "The model is downloaded directly from Hugging Face and runs on your device.", pct, Math.round(event.progress) + "%");
+      } else if (event.status === "done") {
+        setProgress("Preparing model", "Setting up the image processor…", 82);
+      }
+    };
+    processor = await AutoProcessor.from_pretrained(MODEL_ID, { progress_callback });
+    try {
+      model = await AutoModel.from_pretrained(MODEL_ID, {
+        device: "webgpu",
+        dtype: "fp32",
+        model_file_name: "model_fp16",
+        progress_callback
+      });
+    } catch (gpuError) {
+      console.warn("WebGPU model load failed; trying WASM:", gpuError);
+      setProgress("Switching to compatibility mode", "WebGPU could not initialize. Trying the slower CPU/WASM backend.", 86);
+      model = await AutoModel.from_pretrained(MODEL_ID, {
+        device: "wasm",
+        dtype: "fp32",
+        model_file_name: "model_fp16",
+        progress_callback
+      });
+    }
+  })();
+  try {
+    await loadingPromise;
+  } catch (error) {
+    model = null;
+    processor = null;
+    throw error;
+  } finally {
+    loadingPromise = null;
+  }
+}
+function sigmoid(value) {
+  return 1 / (1 + Math.exp(-value));
+}
+async function makeWhiteBackground(file) {
+  const imageUrl = URL.createObjectURL(file);
+  try {
+    const rawImage = await RawImage.fromURL(imageUrl);
+    const { pixel_values } = await processor(rawImage);
+    const output = await model({ input_image: pixel_values });
+    const tensor = output.output_image;
+    const maskWidth = tensor.dims[tensor.dims.length - 1];
+    const maskHeight = tensor.dims[tensor.dims.length - 2];
+    const maskCanvas = document.createElement("canvas");
+    maskCanvas.width = maskWidth;
+    maskCanvas.height = maskHeight;
+    const maskCtx = maskCanvas.getContext("2d", { willReadFrequently: true });
+    const maskImage = maskCtx.createImageData(maskWidth, maskHeight);
+    const values = tensor.data;
+    for (let i = 0; i < maskWidth * maskHeight; i++) {
+      const alpha = Math.round(sigmoid(values[i]) * 255);
+      const p = i * 4;
+      maskImage.data[p] = 255;
+      maskImage.data[p + 1] = 255;
+      maskImage.data[p + 2] = 255;
+      maskImage.data[p + 3] = alpha;
+    }
+    maskCtx.putImageData(maskImage, 0, 0);
+
+    const bitmap = await createImageBitmap(file);
+    const cutout = document.createElement("canvas");
+    cutout.width = bitmap.width;
+    cutout.height = bitmap.height;
+    const cutCtx = cutout.getContext("2d");
+    cutCtx.drawImage(bitmap, 0, 0);
+    cutCtx.globalCompositeOperation = "destination-in";
+    cutCtx.drawImage(maskCanvas, 0, 0, cutout.width, cutout.height);
+    cutCtx.globalCompositeOperation = "source-over";
+
+    const finalCanvas = document.createElement("canvas");
+    finalCanvas.width = bitmap.width;
+    finalCanvas.height = bitmap.height;
+    const finalCtx = finalCanvas.getContext("2d");
+    finalCtx.fillStyle = "#FFFFFF";
+    finalCtx.fillRect(0, 0, finalCanvas.width, finalCanvas.height);
+    finalCtx.drawImage(cutout, 0, 0);
+    bitmap.close();
+    return await new Promise((resolve, reject) => {
+      finalCanvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Could not create the PNG file.")), "image/png");
+    });
+  } finally {
+    URL.revokeObjectURL(imageUrl);
+  }
+}
+
+$("chooseBtn").addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", () => openEditor(fileInput.files?.[0]));
+$("resetBtn").addEventListener("click", reset);
+dropzone.addEventListener("dragover", (event) => {
+  event.preventDefault();
+  dropzone.classList.add("dragover");
+});
+dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+dropzone.addEventListener("drop", (event) => {
+  event.preventDefault();
+  dropzone.classList.remove("dragover");
+  openEditor(event.dataTransfer.files?.[0]);
+});
+
+processBtn.addEventListener("click", async () => {
+  if (!selectedFile || busy) return;
+  busy = true;
+  processBtn.disabled = true;
+  downloadBtn.disabled = true;
+  clearError();
+  try {
+    await loadModel();
+    setProgress("Removing background", "Analyzing the image and creating a clean subject mask…", 90);
+    const blob = await makeWhiteBackground(selectedFile);
+    releaseUrl(resultUrl);
+    resultUrl = URL.createObjectURL(blob);
+    resultPreview.src = resultUrl;
+    resultPreview.hidden = false;
+    $("resultPlaceholder").hidden = true;
+    $("resultLabel").textContent = "Ready";
+    downloadBtn.disabled = false;
+    setProgress("Finished", "Your image is ready. The background is pure white (#FFFFFF).", 100, "100%");
+  } catch (error) {
+    console.error(error);
+    showError("Could not process this image. " + (error?.message || "Try a smaller image or a browser with WebGPU support."));
+    setProgress("Something went wrong", "The image was not uploaded. You can try again.", 0);
+  } finally {
+    busy = false;
+    processBtn.disabled = false;
+  }
+});
+
+downloadBtn.addEventListener("click", () => {
+  if (!resultUrl) return;
+  const link = document.createElement("a");
+  link.href = resultUrl;
+  link.download = (selectedFile?.name || "image").replace(/\.[^.]+$/, "") + "-white-background.png";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+});
+
+window.addEventListener("beforeunload", () => {
+  releaseUrl(originalUrl);
+  releaseUrl(resultUrl);
+});
