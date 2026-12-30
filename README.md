@@ -11,11 +11,11 @@ A static, browser-only image background remover. It creates a pure white (#FFFFF
 
 ## Model
 
-- **BiRefNet full (Swin-L), fp16 ONNX**
-- Model: [wonfy/BiRefNet-ONNX-webgpu](https://huggingface.co/wonfy/BiRefNet-ONNX-webgpu)
-- Approximate model file size: 520 MB
+- **BiRefNet Lite, fp16 ONNX**
+- Model: [drodriguezgdu/pim-rmbg-birefnet-lite](https://huggingface.co/wonfy/BiRefNet-ONNX-webgpu)
+- Approximate model file size: 115 MB
 - Model and code license: MIT. Review the model card's note about the training dataset before commercial use.
-- WebGPU is attempted first; the app attempts a WASM fallback if WebGPU initialization fails.
+- This model requires WebGPU. The app checks for WebGPU before loading and displays a clear message if unavailable.
 
 ## Run
 
