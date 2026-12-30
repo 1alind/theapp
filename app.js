@@ -1,4 +1,4 @@
-import { pipeline, RawImage, env } from "@huggingface/transformers";
+import { pipeline, RawImage, env, ModelRegistry } from "@huggingface/transformers";
 
 const MODEL_ID = "drodriguezgdu/pim-rmbg-birefnet-lite";
 const MAX_FILE_SIZE = 20 * 1024 * 1024;
@@ -91,7 +91,7 @@ async function loadModel() {
   if (segmenter) return;
   if (loadingPromise) return loadingPromise;
   loadingPromise = (async () => {
-    setProgress("Loading high-quality model", "Downloading BiRefNet Lite (about 115 MB). This is the model download; your photo is not involved.", 4, "First load");
+    setProgress("Loading high-quality model", "Downloading the fp16 BiRefNet Lite model (about 115 MB). Your photo is never uploaded.", 4, "First load");
     const progress_callback = (event) => {
       if (event.status === "progress" && event.total) {
         const pct = 5 + (event.progress / 100) * 75;
@@ -105,7 +105,7 @@ async function loadModel() {
     }
     segmenter = await pipeline("image-segmentation", MODEL_ID, {
       device: "webgpu",
-      dtype: "fp32",
+      dtype: "fp16",
       progress_callback
     });
   })();
@@ -224,11 +224,52 @@ downloadBtn.addEventListener("click", () => {
   link.remove();
 });
 
-window.whiteCutDisposeModel = async () => {
+window.whiteCutModelBusy = false;
+window.whiteCutDeleteModel = async () => {
+  if (busy || loadingPromise) throw new Error("Wait until model loading or processing finishes.");
   if (segmenter && typeof segmenter.dispose === "function") await segmenter.dispose();
   segmenter = null;
+
+  // Clear both the previously requested fp32 files and the intended fp16 files.
+  const results = await Promise.all(["fp32", "fp16"].map(dtype =>
+    ModelRegistry.clear_pipeline_cache("image-segmentation", MODEL_ID, {
+      device: "webgpu",
+      dtype
+    })
+  ));
+  const deleted = results.reduce((sum, result) => sum + (result.filesDeleted || 0), 0);
+  const cached = results.reduce((sum, result) => sum + (result.filesCached || 0), 0);
+  return { deleted, cached };
 };
-window.whiteCutModelBusy = false;
+
+const deleteModelBtn = $("deleteModelBtn");
+const modelStorageStatus = $("modelStorageStatus");
+if (deleteModelBtn && modelStorageStatus) {
+  deleteModelBtn.disabled = false;
+  modelStorageStatus.textContent = "Model storage controls ready.";
+  deleteModelBtn.addEventListener("click", async () => {
+    if (busy || loadingPromise) {
+      modelStorageStatus.textContent = "Wait until model loading or processing finishes.";
+      return;
+    }
+    if (!window.confirm("Delete WhiteCut's downloaded model files from this browser? They will download again when you process another image.")) return;
+    deleteModelBtn.disabled = true;
+    modelStorageStatus.textContent = "Deleting model files…";
+    try {
+      const result = await window.whiteCutDeleteModel();
+      modelStorageStatus.textContent = result.deleted
+        ? `Deleted ${result.deleted} cached model file(s) (${result.cached} found).`
+        : result.cached
+          ? "No model files were deleted. The browser may have already cleared them."
+          : "No cached model files found for either precision.";
+    } catch (error) {
+      console.error("WhiteCut model deletion failed:", error);
+      modelStorageStatus.textContent = "Delete failed: " + (error?.message || String(error));
+    } finally {
+      deleteModelBtn.disabled = false;
+    }
+  });
+}
 
 window.addEventListener("beforeunload", () => {
   releaseUrl(originalUrl);
