@@ -91,7 +91,7 @@ async function loadModel() {
   if (segmenter) return;
   if (loadingPromise) return loadingPromise;
   loadingPromise = (async () => {
-    setProgress("Loading high-quality model", "Downloading BiRefNet HQ (about 520 MB). This is the largest download; your photo is not involved.", 4, "First load");
+    setProgress("Loading high-quality model", "Downloading BiRefNet Lite (about 115 MB). This is the model download; your photo is not involved.", 4, "First load");
     const progress_callback = (event) => {
       if (event.status === "progress" && event.total) {
         const pct = 5 + (event.progress / 100) * 75;
