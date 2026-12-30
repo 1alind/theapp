@@ -1,4 +1,4 @@
-import { pipeline, RawImage, env } from "@huggingface/transformers";
+import { pipeline, RawImage, env, ModelRegistry } from "@huggingface/transformers";
 
 const MODEL_ID = "drodriguezgdu/pim-rmbg-birefnet-lite";
 const MAX_FILE_SIZE = 20 * 1024 * 1024;
@@ -13,6 +13,8 @@ const processBtn = $("processBtn");
 const downloadBtn = $("downloadBtn");
 const progressPanel = $("progressPanel");
 const errorMessage = $("errorMessage");
+const deleteModelBtn = $("deleteModelBtn");
+const modelStorageStatus = $("modelStorageStatus");
 
 let selectedFile = null;
 let originalUrl = null;
@@ -87,6 +89,44 @@ function reset() {
   clearError();
   fileInput.value = "";
 }
+async function refreshModelStorageStatus() {
+  if (!("caches" in window)) {
+    modelStorageStatus.textContent = "Model storage controls are not supported in this browser.";
+    deleteModelBtn.disabled = true;
+    return;
+  }
+  try {
+    const cached = await ModelRegistry.is_pipeline_cached("image-segmentation", MODEL_ID, { dtype: "fp32" });
+    modelStorageStatus.textContent = cached ? "Model is saved in this browser." : "No downloaded model found.";
+    deleteModelBtn.disabled = !cached || busy;
+  } catch (error) {
+    modelStorageStatus.textContent = "Could not check model storage.";
+    deleteModelBtn.disabled = true;
+  }
+}
+
+async function deleteDownloadedModel() {
+  if (busy || loadingPromise) return;
+  const confirmed = window.confirm("Delete the downloaded background-removal model from this browser? You will need to download it again next time.");
+  if (!confirmed) return;
+  deleteModelBtn.disabled = true;
+  modelStorageStatus.textContent = "Deleting downloaded model…";
+  clearError();
+  try {
+    if (segmenter && typeof segmenter.dispose === "function") {
+      await segmenter.dispose();
+    }
+    segmenter = null;
+    await ModelRegistry.clear_pipeline_cache("image-segmentation", MODEL_ID, { dtype: "fp32" });
+    modelStorageStatus.textContent = "Downloaded model deleted from this browser.";
+  } catch (error) {
+    console.error(error);
+    modelStorageStatus.textContent = "Could not delete the model. Check browser storage permissions.";
+  } finally {
+    await refreshModelStorageStatus();
+  }
+}
+
 async function loadModel() {
   if (segmenter) return;
   if (loadingPromise) return loadingPromise;
@@ -188,6 +228,7 @@ processBtn.addEventListener("click", async () => {
   if (!selectedFile || busy) return;
   busy = true;
   processBtn.disabled = true;
+  deleteModelBtn.disabled = true;
   downloadBtn.disabled = true;
   clearError();
   try {
@@ -209,6 +250,7 @@ processBtn.addEventListener("click", async () => {
   } finally {
     busy = false;
     processBtn.disabled = false;
+    await refreshModelStorageStatus();
   }
 });
 
@@ -221,6 +263,9 @@ downloadBtn.addEventListener("click", () => {
   link.click();
   link.remove();
 });
+
+deleteModelBtn.addEventListener("click", deleteDownloadedModel);
+refreshModelStorageStatus();
 
 window.addEventListener("beforeunload", () => {
   releaseUrl(originalUrl);
