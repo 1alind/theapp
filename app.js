@@ -97,8 +97,8 @@ async function refreshModelStorageStatus() {
   }
   try {
     const cached = await ModelRegistry.is_pipeline_cached("image-segmentation", MODEL_ID, { dtype: "fp32" });
-    modelStorageStatus.textContent = cached ? "Model is saved in this browser." : "No downloaded model found.";
-    deleteModelBtn.disabled = !cached || busy;
+    modelStorageStatus.textContent = cached ? "Model is saved in this browser." : "No complete model cache detected. You can still clear partial downloads.";
+    deleteModelBtn.disabled = busy;
   } catch (error) {
     modelStorageStatus.textContent = "Could not check model storage.";
     deleteModelBtn.disabled = true;
@@ -118,7 +118,7 @@ async function deleteDownloadedModel() {
     }
     segmenter = null;
     await ModelRegistry.clear_pipeline_cache("image-segmentation", MODEL_ID, { dtype: "fp32" });
-    modelStorageStatus.textContent = "Downloaded model deleted from this browser.";
+    modelStorageStatus.textContent = "Model cache cleared. It will download again next time.";
   } catch (error) {
     console.error(error);
     modelStorageStatus.textContent = "Could not delete the model. Check browser storage permissions.";
