@@ -1,4 +1,4 @@
-import { pipeline, RawImage, env, ModelRegistry } from "@huggingface/transformers";
+import { pipeline, RawImage, env } from "@huggingface/transformers";
 
 const MODEL_ID = "drodriguezgdu/pim-rmbg-birefnet-lite";
 const MAX_FILE_SIZE = 20 * 1024 * 1024;
@@ -89,44 +89,47 @@ function reset() {
   clearError();
   fileInput.value = "";
 }
-async function refreshModelStorageStatus() {
+function refreshModelStorageStatus() {
   if (!("caches" in window)) {
-    modelStorageStatus.textContent = "Model storage controls are not supported in this browser.";
+    modelStorageStatus.textContent = "Cache Storage is not supported in this browser.";
     deleteModelBtn.disabled = true;
     return;
   }
-  try {
-    const cached = await ModelRegistry.is_pipeline_cached("image-segmentation", MODEL_ID, { dtype: "fp32" });
-    modelStorageStatus.textContent = cached ? "Model is saved in this browser." : "No complete model cache detected. You can still clear partial downloads.";
-    deleteModelBtn.disabled = busy;
-  } catch (error) {
-    modelStorageStatus.textContent = "Could not check model storage.";
-    deleteModelBtn.disabled = true;
-  }
+  modelStorageStatus.textContent = "Browser model storage controls ready.";
+  deleteModelBtn.disabled = busy;
 }
 
 async function deleteDownloadedModel() {
   if (busy || loadingPromise) return;
-  const confirmed = window.confirm("Delete the downloaded background-removal model from this browser? You will need to download it again next time.");
+  const confirmed = window.confirm("Delete the downloaded AI model cache from this browser? It will download again next time.");
   if (!confirmed) return;
   deleteModelBtn.disabled = true;
-  modelStorageStatus.textContent = "Deleting downloaded model…";
+  modelStorageStatus.textContent = "Deleting model cache…";
   clearError();
   try {
     if (segmenter && typeof segmenter.dispose === "function") {
       await segmenter.dispose();
     }
     segmenter = null;
-    await ModelRegistry.clear_pipeline_cache("image-segmentation", MODEL_ID, { dtype: "fp32" });
-    modelStorageStatus.textContent = "Model cache cleared. It will download again next time.";
+
+    const cacheNames = await caches.keys();
+    const modelCaches = cacheNames.filter(name => name.toLowerCase().includes("transformers"));
+    if (modelCaches.length === 0) {
+      modelStorageStatus.textContent = "No Transformers.js cache found in this browser.";
+    } else {
+      const results = await Promise.all(modelCaches.map(name => caches.delete(name)));
+      const deleted = results.filter(Boolean).length;
+      modelStorageStatus.textContent = deleted
+        ? "Model cache deleted. It will download again next time."
+        : "The browser did not allow the cache to be deleted.";
+    }
   } catch (error) {
     console.error(error);
-    modelStorageStatus.textContent = "Could not delete the model. Check browser storage permissions.";
+    modelStorageStatus.textContent = "Delete failed: " + (error?.message || "browser storage error");
   } finally {
-    await refreshModelStorageStatus();
+    refreshModelStorageStatus();
   }
 }
-
 async function loadModel() {
   if (segmenter) return;
   if (loadingPromise) return loadingPromise;
