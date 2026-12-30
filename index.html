@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f7f5">
+  <meta name="description" content="Remove image backgrounds privately in your browser. Replace them with pure white and download a PNG.">
+  <title>WhiteCut · Private background remover</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="importmap">
+    { "imports": { "@huggingface/transformers": "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.1" } }
+  </script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="WhiteCut home"><span class="brand-mark">W</span><span>whitecut</span></a>
+      <span class="privacy"><span class="privacy-dot"></span> Runs on your device</span>
+    </header>
+
+    <section class="intro">
+      <p class="eyebrow">PRIVATE IMAGE TOOL</p>
+      <h1>One image.<br><span>Clean white background.</span></h1>
+      <p class="subhead">Remove the background from product photos and save a crisp PNG. Your image stays on this device.</p>
+    </section>
+
+    <section class="workspace" aria-label="Background remover">
+      <div id="dropzone" class="dropzone">
+        <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp,image/avif" hidden>
+        <div class="upload-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15.5v3A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <h2>Drop an image here</h2>
+        <p>or choose a file from your device</p>
+        <button id="chooseBtn" class="button button-dark" type="button">Choose image</button>
+        <span class="file-note">JPG, PNG, WEBP or AVIF · Up to 20 MB</span>
+      </div>
+
+      <div id="editor" class="editor" hidden>
+        <div class="preview-grid">
+          <article class="preview-card">
+            <div class="preview-heading"><span>Original</span><span id="originalSize" class="muted"></span></div>
+            <div class="preview-frame"><img id="originalPreview" alt="Original image preview"></div>
+          </article>
+          <article class="preview-card">
+            <div class="preview-heading"><span>White background</span><span id="resultLabel" class="muted">Not processed</span></div>
+            <div class="preview-frame result-frame" id="resultFrame">
+              <div id="resultPlaceholder" class="placeholder">Your result will appear here</div>
+              <img id="resultPreview" alt="Image with white background" hidden>
+            </div>
+          </article>
+        </div>
+        <div class="actions">
+          <button id="processBtn" class="button button-dark" type="button">Remove background</button>
+          <button id="downloadBtn" class="button button-light" type="button" disabled>Download PNG</button>
+          <button id="resetBtn" class="text-button" type="button">Choose another</button>
+        </div>
+      </div>
+
+      <div id="progressPanel" class="progress-panel" hidden aria-live="polite">
+        <div class="progress-top"><strong id="statusText">Preparing model…</strong><span id="progressText">Please keep this tab open</span></div>
+        <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
+        <p id="statusDetail" class="status-detail">The high-quality model downloads once and may be cached by your browser.</p>
+      </div>
+      <p id="errorMessage" class="error-message" role="alert" hidden></p>
+    </section>
+
+    <footer class="footer">
+      <div><strong>Private by design.</strong> Your photo is processed locally. It is never uploaded for background removal.</div>
+      <div class="footer-meta">BiRefNet · MIT model license</div>
+    </footer>
+  </main>
+</body>
+</html>
