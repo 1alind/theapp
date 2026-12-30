@@ -127,7 +127,7 @@ async function deleteDownloadedModel() {
     console.error(error);
     modelStorageStatus.textContent = "Delete failed: " + (error?.message || "browser storage error");
   } finally {
-    refreshModelStorageStatus();
+    deleteModelBtn.disabled = busy;
   }
 }
 async function loadModel() {
