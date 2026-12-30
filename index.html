@@ -68,7 +68,13 @@
 
     <footer class="footer">
       <div><strong>Private by design.</strong> Your photo is processed locally. It is never uploaded for background removal.</div>
-      <div class="footer-meta">BiRefNet · MIT model license</div>
+      <div class="footer-meta">
+        <div>BiRefNet · MIT model license</div>
+        <div class="model-storage">
+          <span id="modelStorageStatus" aria-live="polite">Checking model storage…</span>
+          <button id="deleteModelBtn" class="text-button storage-button" type="button" disabled>Delete downloaded model</button>
+        </div>
+      </div>
     </footer>
   </main>
 </body>
