@@ -14,7 +14,7 @@ A static, browser-only image background remover. It creates a pure white (#FFFFF
 
 - **BiRefNet Lite, fp16 ONNX**
 - Model: [drodriguezgdu/pim-rmbg-birefnet-lite](https://huggingface.co/drodriguezgdu/pim-rmbg-birefnet-lite)
-- Approximate model file size: 115 MB
+- Approximate fp16 model file size: 115 MB. The app explicitly selects fp16 to avoid downloading the larger fp32 weights.
 - Model and code license: MIT. Review the model card's note about the training dataset before commercial use.
 - This model requires WebGPU. The app checks for WebGPU before loading and displays a clear message if unavailable.
 
