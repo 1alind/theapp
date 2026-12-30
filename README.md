@@ -8,6 +8,7 @@ A static, browser-only image background remover. It creates a pure white (#FFFFF
 - Image inference happens on the user's device. The photo is never sent to an inference server.
 - The browser downloads the model and JavaScript runtime from their public hosting providers.
 - The model may be cached by the browser after its first download.
+- The interface includes a delete-model control that clears this app's cached model files from browser storage. The next use downloads the model again.
 
 ## Model
 
