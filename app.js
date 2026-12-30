@@ -119,23 +119,62 @@ async function loadModel() {
   }
 }
 async function makeWhiteBackground(file) {
-  const imageUrl = URL.createObjectURL(file);
+  // Bound memory use on mobile browsers. Keep the output detailed, but avoid
+  // allocating several full-resolution canvases for very large camera photos.
+  const MAX_OUTPUT_EDGE = 2560;
+  const sourceWidth = originalPreview.naturalWidth;
+  const sourceHeight = originalPreview.naturalHeight;
+  if (!sourceWidth || !sourceHeight) throw new Error("The image has not finished loading.");
+
+  const scale = Math.min(1, MAX_OUTPUT_EDGE / Math.max(sourceWidth, sourceHeight));
+  const outputWidth = Math.max(1, Math.round(sourceWidth * scale));
+  const outputHeight = Math.max(1, Math.round(sourceHeight * scale));
+  let bitmap;
+  let resizedUrl;
+
   try {
-    const rawImage = await RawImage.fromURL(imageUrl);
+    bitmap = await createImageBitmap(file, {
+      resizeWidth: outputWidth,
+      resizeHeight: outputHeight,
+      resizeQuality: "high"
+    });
+
+    const inferenceCanvas = document.createElement("canvas");
+    inferenceCanvas.width = bitmap.width;
+    inferenceCanvas.height = bitmap.height;
+    const inferenceCtx = inferenceCanvas.getContext("2d");
+    if (!inferenceCtx) throw new Error("This browser could not prepare the image.");
+    inferenceCtx.drawImage(bitmap, 0, 0);
+
+    const inferenceBlob = await new Promise((resolve, reject) => {
+      inferenceCanvas.toBlob(
+        blob => blob ? resolve(blob) : reject(new Error("Could not prepare the image for analysis.")),
+        "image/jpeg",
+        0.94
+      );
+    });
+    inferenceCanvas.width = 1;
+    inferenceCanvas.height = 1;
+
+    resizedUrl = URL.createObjectURL(inferenceBlob);
+    const rawImage = await RawImage.fromURL(resizedUrl);
     const segments = await segmenter(rawImage);
-    if (!segments || !segments.length || !segments[0].mask) throw new Error("No foreground mask returned.");
+    if (!segments || !segments.length || !segments[0].mask) {
+      throw new Error("No foreground mask returned.");
+    }
+
     const mask = segments[0].mask;
-    const maskWidth = mask.width;
-    const maskHeight = mask.height;
-    const maskChannels = mask.channels || 1;
     const maskCanvas = document.createElement("canvas");
-    maskCanvas.width = maskWidth;
-    maskCanvas.height = maskHeight;
+    maskCanvas.width = mask.width;
+    maskCanvas.height = mask.height;
     const maskCtx = maskCanvas.getContext("2d", { willReadFrequently: true });
-    const maskImage = maskCtx.createImageData(maskWidth, maskHeight);
+    if (!maskCtx) throw new Error("This browser could not create the subject mask.");
+
+    const maskImage = maskCtx.createImageData(mask.width, mask.height);
     const values = mask.data;
-    for (let i = 0; i < maskWidth * maskHeight; i++) {
-      const alpha = maskChannels === 1 ? values[i] : values[i * maskChannels];
+    const channels = mask.channels || 1;
+    for (let i = 0; i < mask.width * mask.height; i++) {
+      const alpha = values[i * channels];
       const p = i * 4;
       maskImage.data[p] = 255;
       maskImage.data[p + 1] = 255;
@@ -144,11 +183,11 @@ async function makeWhiteBackground(file) {
     }
     maskCtx.putImageData(maskImage, 0, 0);
 
-    const bitmap = await createImageBitmap(file);
     const cutout = document.createElement("canvas");
     cutout.width = bitmap.width;
     cutout.height = bitmap.height;
     const cutCtx = cutout.getContext("2d");
+    if (!cutCtx) throw new Error("This browser could not create the cutout.");
     cutCtx.drawImage(bitmap, 0, 0);
     cutCtx.globalCompositeOperation = "destination-in";
     cutCtx.drawImage(maskCanvas, 0, 0, cutout.width, cutout.height);
@@ -158,15 +197,22 @@ async function makeWhiteBackground(file) {
     finalCanvas.width = bitmap.width;
     finalCanvas.height = bitmap.height;
     const finalCtx = finalCanvas.getContext("2d");
+    if (!finalCtx) throw new Error("This browser could not create the final image.");
     finalCtx.fillStyle = "#FFFFFF";
     finalCtx.fillRect(0, 0, finalCanvas.width, finalCanvas.height);
     finalCtx.drawImage(cutout, 0, 0);
-    bitmap.close();
+
+    maskCanvas.width = maskCanvas.height = 1;
+    cutout.width = cutout.height = 1;
     return await new Promise((resolve, reject) => {
-      finalCanvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Could not create the PNG file.")), "image/png");
+      finalCanvas.toBlob(
+        blob => blob ? resolve(blob) : reject(new Error("Could not create the PNG file.")),
+        "image/png"
+      );
     });
   } finally {
-    URL.revokeObjectURL(imageUrl);
+    if (bitmap) bitmap.close();
+    if (resizedUrl) URL.revokeObjectURL(resizedUrl);
   }
 }
 
