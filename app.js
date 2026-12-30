@@ -230,16 +230,17 @@ window.whiteCutDeleteModel = async () => {
   if (segmenter && typeof segmenter.dispose === "function") await segmenter.dispose();
   segmenter = null;
 
-  // Clear both the previously requested fp32 files and the intended fp16 files.
-  const results = await Promise.all(["fp32", "fp16"].map(dtype =>
-    ModelRegistry.clear_pipeline_cache("image-segmentation", MODEL_ID, {
-      device: "webgpu",
-      dtype
-    })
-  ));
-  const deleted = results.reduce((sum, result) => sum + (result.filesDeleted || 0), 0);
-  const cached = results.reduce((sum, result) => sum + (result.filesCached || 0), 0);
-  return { deleted, cached };
+  // This repository contains only the fp16 ONNX file (115 MB).
+  // Clear exactly the asset variant that this app loads.
+  const result = await ModelRegistry.clear_pipeline_cache(
+    "image-segmentation",
+    MODEL_ID,
+    { device: "webgpu", dtype: "fp16" }
+  );
+  return {
+    deleted: result.filesDeleted || 0,
+    cached: result.filesCached || 0
+  };
 };
 
 const deleteModelBtn = $("deleteModelBtn");
