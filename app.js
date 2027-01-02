@@ -294,7 +294,7 @@ document.addEventListener("click", async event => {
 document.querySelectorAll(".nav-btn").forEach(btn => btn.addEventListener("click", () => switchView(btn.dataset.view)));
 $("searchForm").addEventListener("submit", async event => {
   event.preventDefault();
-  currentQuery = $("searchInput").value.trim();
+  currentQuery = [$("searchInput").value.trim(), $("searchInput2").value.trim()].filter(Boolean).join(" ");
   nextPage = 1;
   $("sectionTitle").textContent = currentQuery ? 'Search: “' + currentQuery + '”' : "Popular characters";
   if (!currentQuery) {
@@ -307,7 +307,7 @@ $("stopSearch").addEventListener("click", () => {
   stopCatalogSearch = true;
   $("stopSearch").hidden = true;
 });
-$("reloadBtn").addEventListener("click", () => { currentQuery = ""; $("searchInput").value = ""; $("sectionTitle").textContent = "Popular characters"; nextPage = 1; loadCharacters(false); });
+$("reloadBtn").addEventListener("click", () => { currentQuery = ""; $("searchInput").value = ""; $("searchInput2").value = ""; $("sectionTitle").textContent = "Popular characters"; nextPage = 1; loadCharacters(false); });
 $("loadMore").addEventListener("click", () => { nextPage++; loadCharacters(true); });
 $("backBtn").addEventListener("click", () => switchView(currentView));
 $("proxyInput").value = proxyBase;
