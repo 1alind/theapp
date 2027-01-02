@@ -58,6 +58,7 @@ export default {
     const showNSFW = incoming.searchParams.get("show_nsfw");
     if (search) upstreamUrl.searchParams.set("search", search.slice(0, 120));
     if (page && /^\d{1,3}$/.test(page)) upstreamUrl.searchParams.set("page", page);
+    if (showNSFW === "1") upstreamUrl.searchParams.set("show_nsfw", "1");
 
     try {
       const upstream = await fetch(upstreamUrl.toString(), {
