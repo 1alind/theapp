@@ -55,6 +55,7 @@ export default {
     const upstreamUrl = new URL(path, UPSTREAM);
     const search = incoming.searchParams.get("search");
     const page = incoming.searchParams.get("page");
+    const showNSFW = incoming.searchParams.get("show_nsfw");
     if (search) upstreamUrl.searchParams.set("search", search.slice(0, 120));
     if (page && /^\d{1,3}$/.test(page)) upstreamUrl.searchParams.set("page", page);
 
