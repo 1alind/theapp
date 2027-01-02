@@ -59,17 +59,23 @@ function parseCards(html, base = HUB) {
     for (let depth = 0; depth < 6 && node?.parentElement; depth++) {
       node = node.parentElement;
       const text = (node.innerText || node.textContent || "").trim();
-      if (node.querySelector("img") && text.length > 25 && text.length < 5000) card = node;
-      if (node.matches("article,li") || /character|card|listing/i.test(String(node.className || ""))) {
-        if (text.length > 25) { card = node; break; }
+      const hasMedia = !!node.querySelector("img");
+      const hasSummary = !!node.querySelector("p,[class*='description'],[class*='summary']");
+      if (hasMedia && hasSummary && text.length > 25 && text.length < 2500) {
+        card = node;
+        break;
+      }
+      if ((node.matches("article,li") || /character-card|character-item|character-card|listing-item/i.test(String(node.className || ""))) && text.length > 25) {
+        card = node;
+        break;
       }
     }
 
     const headings = [...card.querySelectorAll("h1,h2,h3,h4,[class*='title'],[class*='name']")];
     const titleFromHeading = headings.map(x => (x.innerText || x.textContent || "").trim()).find(x => x && !/view character|chat/i.test(x));
-    const img = card.querySelector("img");
+    const img = a.querySelector("img") || card.querySelector("img");
     const linkText = (a.getAttribute("aria-label") || a.getAttribute("title") || a.innerText || a.textContent || "").trim();
-    const title = titleFromHeading || (linkText && !/view character|chat/i.test(linkText) ? linkText : "") || img?.alt || "";
+    const title = (linkText && !/view character|chat/i.test(linkText) ? linkText : "") || titleFromHeading || img?.alt || "";
     const imageNode = img || card.querySelector("picture img");
     const rawImage = imageNode?.getAttribute("src") || imageNode?.getAttribute("data-src") || imageNode?.getAttribute("data-lazy-src") || imageNode?.getAttribute("srcset")?.split(",")[0]?.trim().split(" ")[0] || "";
     let image = "";
