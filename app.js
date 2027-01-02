@@ -1,324 +1,193 @@
-import { pipeline, RawImage, env, ModelRegistry } from "@huggingface/transformers";
+const HUB = "https://charhub.ai";
+const $ = id => document.getElementById(id);
+const dbName = "charshelf-local";
+let db;
+let currentQuery = "";
+let nextPage = 1;
+let currentView = "discover";
+let lastCards = [];
 
-const MODEL_ID = "drodriguezgdu/pim-rmbg-birefnet-lite";
-const MAX_FILE_SIZE = 20 * 1024 * 1024;
-const $ = (id) => document.getElementById(id);
-
-const fileInput = $("fileInput");
-const dropzone = $("dropzone");
-const editor = $("editor");
-const originalPreview = $("originalPreview");
-const resultPreview = $("resultPreview");
-const processBtn = $("processBtn");
-const downloadBtn = $("downloadBtn");
-const progressPanel = $("progressPanel");
-const errorMessage = $("errorMessage");
-
-let selectedFile = null;
-let originalUrl = null;
-let resultUrl = null;
-let segmenter = null;
-let loadingPromise = null;
-let busy = false;
-
-env.allowLocalModels = false;
-env.useBrowserCache = true;
-
-function showError(message) {
-  errorMessage.textContent = message;
-  errorMessage.hidden = false;
+function setStatus(message, kind = "") {
+  const el = $("status");
+  el.textContent = message;
+  el.className = "status " + kind;
 }
-function clearError() {
-  errorMessage.hidden = true;
-  errorMessage.textContent = "";
+function escapeHtml(value = "") {
+  return String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
-function setProgress(status, detail, percent = 0, hint = "") {
-  progressPanel.hidden = false;
-  $("statusText").textContent = status;
-  $("statusDetail").textContent = detail;
-  $("progressBar").style.width = Math.max(0, Math.min(100, percent)) + "%";
-  $("progressText").textContent = hint || (percent ? Math.round(percent) + "%" : "Please keep this tab open");
-}
-function hideProgress() {
-  progressPanel.hidden = true;
-}
-function releaseUrl(url) {
-  if (url) URL.revokeObjectURL(url);
-}
-function openEditor(file) {
-  clearError();
-  if (!file || !file.type.startsWith("image/")) {
-    showError("Please choose a valid image file.");
-    return;
-  }
-  if (file.size > MAX_FILE_SIZE) {
-    showError("This image is larger than 20 MB. Please choose a smaller file.");
-    return;
-  }
-  selectedFile = file;
-  releaseUrl(originalUrl);
-  releaseUrl(resultUrl);
-  resultUrl = null;
-  originalUrl = URL.createObjectURL(file);
-  originalPreview.src = originalUrl;
-  resultPreview.hidden = true;
-  $("resultPlaceholder").hidden = false;
-  $("resultLabel").textContent = "Not processed";
-  $("originalSize").textContent = "";
-  originalPreview.onload = () => {
-    $("originalSize").textContent = originalPreview.naturalWidth + " × " + originalPreview.naturalHeight;
-  };
-  dropzone.hidden = true;
-  editor.hidden = false;
-  downloadBtn.disabled = true;
-  hideProgress();
-}
-function reset() {
-  if (busy) return;
-  selectedFile = null;
-  releaseUrl(originalUrl);
-  releaseUrl(resultUrl);
-  originalUrl = resultUrl = null;
-  originalPreview.removeAttribute("src");
-  resultPreview.removeAttribute("src");
-  editor.hidden = true;
-  dropzone.hidden = false;
-  hideProgress();
-  clearError();
-  fileInput.value = "";
-}
-async function loadModel() {
-  if (segmenter) return;
-  if (loadingPromise) return loadingPromise;
-  loadingPromise = (async () => {
-    setProgress("Loading high-quality model", "Downloading the fp16 BiRefNet Lite model (about 115 MB). Your photo is never uploaded.", 4, "First load");
-    const progress_callback = (event) => {
-      if (event.status === "progress" && event.total) {
-        const pct = 5 + (event.progress / 100) * 75;
-        setProgress("Downloading model", "The model is downloaded directly from Hugging Face and runs on your device.", pct, Math.round(event.progress) + "%");
-      } else if (event.status === "done") {
-        setProgress("Preparing model", "Setting up the image processor…", 82);
-      }
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(dbName, 1);
+    request.onupgradeneeded = () => {
+      const store = request.result.createObjectStore("characters", {keyPath:"id"});
+      store.createIndex("savedAt", "savedAt");
     };
-    if (!navigator.gpu) {
-      throw new Error("BiRefNet Lite requires WebGPU. Please use a browser with WebGPU enabled.");
-    }
-    segmenter = await pipeline("image-segmentation", MODEL_ID, {
-      device: "webgpu",
-      dtype: "fp16",
-      progress_callback
-    });
-  })();
-  try {
-    await loadingPromise;
-  } catch (error) {
-    segmenter = null;
-    throw error;
-  } finally {
-    loadingPromise = null;
-  }
-}
-async function makeWhiteBackground(file) {
-  // Bound memory use on mobile browsers. Keep the output detailed, but avoid
-  // allocating several full-resolution canvases for very large camera photos.
-  const MAX_OUTPUT_EDGE = 2560;
-  const sourceWidth = originalPreview.naturalWidth;
-  const sourceHeight = originalPreview.naturalHeight;
-  if (!sourceWidth || !sourceHeight) throw new Error("The image has not finished loading.");
-
-  const scale = Math.min(1, MAX_OUTPUT_EDGE / Math.max(sourceWidth, sourceHeight));
-  const outputWidth = Math.max(1, Math.round(sourceWidth * scale));
-  const outputHeight = Math.max(1, Math.round(sourceHeight * scale));
-  let bitmap;
-  let resizedUrl;
-
-  try {
-    bitmap = await createImageBitmap(file, {
-      resizeWidth: outputWidth,
-      resizeHeight: outputHeight,
-      resizeQuality: "high"
-    });
-
-    const inferenceCanvas = document.createElement("canvas");
-    inferenceCanvas.width = bitmap.width;
-    inferenceCanvas.height = bitmap.height;
-    const inferenceCtx = inferenceCanvas.getContext("2d");
-    if (!inferenceCtx) throw new Error("This browser could not prepare the image.");
-    inferenceCtx.drawImage(bitmap, 0, 0);
-
-    const inferenceBlob = await new Promise((resolve, reject) => {
-      inferenceCanvas.toBlob(
-        blob => blob ? resolve(blob) : reject(new Error("Could not prepare the image for analysis.")),
-        "image/jpeg",
-        0.94
-      );
-    });
-    inferenceCanvas.width = 1;
-    inferenceCanvas.height = 1;
-
-    resizedUrl = URL.createObjectURL(inferenceBlob);
-    const rawImage = await RawImage.fromURL(resizedUrl);
-    const segments = await segmenter(rawImage);
-    if (!segments || !segments.length || !segments[0].mask) {
-      throw new Error("No foreground mask returned.");
-    }
-
-    const mask = segments[0].mask;
-    const maskCanvas = document.createElement("canvas");
-    maskCanvas.width = mask.width;
-    maskCanvas.height = mask.height;
-    const maskCtx = maskCanvas.getContext("2d", { willReadFrequently: true });
-    if (!maskCtx) throw new Error("This browser could not create the subject mask.");
-
-    const maskImage = maskCtx.createImageData(mask.width, mask.height);
-    const values = mask.data;
-    const channels = mask.channels || 1;
-    for (let i = 0; i < mask.width * mask.height; i++) {
-      const alpha = values[i * channels];
-      const p = i * 4;
-      maskImage.data[p] = 255;
-      maskImage.data[p + 1] = 255;
-      maskImage.data[p + 2] = 255;
-      maskImage.data[p + 3] = alpha;
-    }
-    maskCtx.putImageData(maskImage, 0, 0);
-
-    const cutout = document.createElement("canvas");
-    cutout.width = bitmap.width;
-    cutout.height = bitmap.height;
-    const cutCtx = cutout.getContext("2d");
-    if (!cutCtx) throw new Error("This browser could not create the cutout.");
-    cutCtx.drawImage(bitmap, 0, 0);
-    cutCtx.globalCompositeOperation = "destination-in";
-    cutCtx.drawImage(maskCanvas, 0, 0, cutout.width, cutout.height);
-    cutCtx.globalCompositeOperation = "source-over";
-
-    const finalCanvas = document.createElement("canvas");
-    finalCanvas.width = bitmap.width;
-    finalCanvas.height = bitmap.height;
-    const finalCtx = finalCanvas.getContext("2d");
-    if (!finalCtx) throw new Error("This browser could not create the final image.");
-    finalCtx.fillStyle = "#FFFFFF";
-    finalCtx.fillRect(0, 0, finalCanvas.width, finalCanvas.height);
-    finalCtx.drawImage(cutout, 0, 0);
-
-    maskCanvas.width = maskCanvas.height = 1;
-    cutout.width = cutout.height = 1;
-    return await new Promise((resolve, reject) => {
-      finalCanvas.toBlob(
-        blob => blob ? resolve(blob) : reject(new Error("Could not create the PNG file.")),
-        "image/png"
-      );
-    });
-  } finally {
-    if (bitmap) bitmap.close();
-    if (resizedUrl) URL.revokeObjectURL(resizedUrl);
-  }
-}
-
-$("chooseBtn").addEventListener("click", () => fileInput.click());
-fileInput.addEventListener("change", () => openEditor(fileInput.files?.[0]));
-$("resetBtn").addEventListener("click", reset);
-dropzone.addEventListener("dragover", (event) => {
-  event.preventDefault();
-  dropzone.classList.add("dragover");
-});
-dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
-dropzone.addEventListener("drop", (event) => {
-  event.preventDefault();
-  dropzone.classList.remove("dragover");
-  openEditor(event.dataTransfer.files?.[0]);
-});
-
-processBtn.addEventListener("click", async () => {
-  if (!selectedFile || busy) return;
-  busy = true;
-  window.whiteCutModelBusy = true;
-  processBtn.disabled = true;
-  downloadBtn.disabled = true;
-  clearError();
-  try {
-    await loadModel();
-    setProgress("Removing background", "Analyzing the image and creating a clean subject mask…", 90);
-    const blob = await makeWhiteBackground(selectedFile);
-    releaseUrl(resultUrl);
-    resultUrl = URL.createObjectURL(blob);
-    resultPreview.src = resultUrl;
-    resultPreview.hidden = false;
-    $("resultPlaceholder").hidden = true;
-    $("resultLabel").textContent = "Ready";
-    downloadBtn.disabled = false;
-    setProgress("Finished", "Your image is ready. The background is pure white (#FFFFFF).", 100, "100%");
-  } catch (error) {
-    console.error(error);
-    showError("Could not process this image. " + (error?.message || "Try a smaller image or a browser with WebGPU support."));
-    setProgress("Something went wrong", "The image was not uploaded. You can try again.", 0);
-  } finally {
-    busy = false;
-    processBtn.disabled = false;
-    window.whiteCutModelBusy = false;
-  }
-});
-
-downloadBtn.addEventListener("click", () => {
-  if (!resultUrl) return;
-  const link = document.createElement("a");
-  link.href = resultUrl;
-  link.download = (selectedFile?.name || "image").replace(/\.[^.]+$/, "") + "-white-background.png";
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-});
-
-window.whiteCutModelBusy = false;
-window.whiteCutDeleteModel = async () => {
-  if (busy || loadingPromise) throw new Error("Wait until model loading or processing finishes.");
-  if (segmenter && typeof segmenter.dispose === "function") await segmenter.dispose();
-  segmenter = null;
-
-  // This repository contains only the fp16 ONNX file (115 MB).
-  // Clear exactly the asset variant that this app loads.
-  const result = await ModelRegistry.clear_pipeline_cache(
-    "image-segmentation",
-    MODEL_ID,
-    { device: "webgpu", dtype: "fp16" }
-  );
-  return {
-    deleted: result.filesDeleted || 0,
-    cached: result.filesCached || 0
-  };
-};
-
-const deleteModelBtn = $("deleteModelBtn");
-const modelStorageStatus = $("modelStorageStatus");
-if (deleteModelBtn && modelStorageStatus) {
-  deleteModelBtn.disabled = false;
-  modelStorageStatus.textContent = "Model storage controls ready.";
-  deleteModelBtn.addEventListener("click", async () => {
-    if (busy || loadingPromise) {
-      modelStorageStatus.textContent = "Wait until model loading or processing finishes.";
-      return;
-    }
-    if (!window.confirm("Delete WhiteCut's downloaded model files from this browser? They will download again when you process another image.")) return;
-    deleteModelBtn.disabled = true;
-    modelStorageStatus.textContent = "Deleting model files…";
-    try {
-      const result = await window.whiteCutDeleteModel();
-      modelStorageStatus.textContent = result.deleted
-        ? `Deleted ${result.deleted} cached model file(s) (${result.cached} found).`
-        : result.cached
-          ? "No model files were deleted. The browser may have already cleared them."
-          : "No cached model files found for either precision.";
-    } catch (error) {
-      console.error("WhiteCut model deletion failed:", error);
-      modelStorageStatus.textContent = "Delete failed: " + (error?.message || String(error));
-    } finally {
-      deleteModelBtn.disabled = false;
-    }
+    request.onsuccess = () => { db = request.result; resolve(db); };
+    request.onerror = () => reject(request.error);
   });
 }
+function storeRequest(mode, action) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("characters", mode);
+    const req = action(tx.objectStore("characters"));
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+const getAllSaved = () => storeRequest("readonly", s => s.getAll());
+const getSaved = id => storeRequest("readonly", s => s.get(id));
+const putSaved = item => storeRequest("readwrite", s => s.put({...item, savedAt:Date.now()}));
+const deleteSaved = id => storeRequest("readwrite", s => s.delete(id));
 
-window.addEventListener("beforeunload", () => {
-  releaseUrl(originalUrl);
-  releaseUrl(resultUrl);
+function parseCards(html, base = HUB) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const found = new Map();
+  for (const a of doc.querySelectorAll('a[href*="/characters/"]')) {
+    const url = new URL(a.getAttribute("href"), base);
+    const match = url.pathname.match(/^\/characters\/([^/?#]+)/);
+    if (!match) continue;
+    const id = match[1];
+    if (found.has(id)) continue;
+    const card = a.closest("article,li,[class*='card'],[class*='Card']") || a;
+    const img = card.querySelector("img");
+    const title = (a.innerText || a.textContent || img?.alt || "").trim().replace(/\s+/g," ");
+    const image = img?.getAttribute("src") || img?.getAttribute("data-src") || img?.getAttribute("srcset")?.split(",")[0]?.trim().split(" ")[0] || "";
+    if (!title && !image) continue;
+    found.set(id, {id, title:title || "Untitled character", url: HUB + "/characters/" + id, image: image ? new URL(image, base).href : "", description:"", creator:"", tags:[]});
+  }
+  return [...found.values()];
+}
+async function fetchPage(url) {
+  const response = await fetch(url, {headers:{"Accept":"text/html"}});
+  if (!response.ok) throw new Error("CharHub returned HTTP " + response.status + ".");
+  return response.text();
+}
+async function loadCharacters(append = false) {
+  $("loadMore").hidden = true;
+  setStatus("Loading public characters from CharHub.ai…");
+  const params = new URLSearchParams();
+  if (currentQuery) params.set("search", currentQuery);
+  if (nextPage > 1) params.set("page", String(nextPage));
+  const url = HUB + "/" + (params.toString() ? "?" + params.toString() : "");
+  try {
+    const html = await fetchPage(url);
+    const items = parseCards(html);
+    if (!items.length) {
+      if (!append) $("results").innerHTML = "";
+      setStatus("The page loaded, but no character cards could be read. CharHub may have changed its page structure.", "warning");
+      return;
+    }
+    lastCards = append ? [...lastCards, ...items.filter(x => !lastCards.some(y => y.id === x.id))] : items;
+    renderCards(lastCards, $("results"), "discover");
+    setStatus("Showing " + lastCards.length + " public characters.", "success");
+    $("loadMore").hidden = items.length < 8;
+  } catch (error) {
+    if (!append) $("results").innerHTML = "";
+    setStatus("Could not read CharHub directly from this browser. " + (error?.message || "The request may be blocked by CharHub's CORS policy."), "error");
+    const note = document.createElement("p");
+    note.className = "cors-note";
+    note.innerHTML = 'You can still open CharHub in a new tab. A direct browser connection is required for live results; this version does not use a proxy. <a href="https://charhub.ai/" target="_blank" rel="noopener">Open CharHub.ai ↗</a>';
+    $("results").append(note);
+  }
+}
+function cardMarkup(item, mode) {
+  const image = item.image ? '<img loading="lazy" src="' + escapeHtml(item.image) + '" alt="">' : '<div class="no-image">✦</div>';
+  const desc = item.description ? '<p>' + escapeHtml(item.description.slice(0,150)) + '</p>' : "";
+  const button = mode === "library" ? '<button class="save-btn remove" data-remove="' + escapeHtml(item.id) + '">Remove</button>' : '<button class="save-btn" data-save="' + escapeHtml(item.id) + '">＋ Save</button>';
+  return '<article class="character-card" data-id="' + escapeHtml(item.id) + '"><button class="cover" data-open="' + escapeHtml(item.id) + '" aria-label="Open ' + escapeHtml(item.title) + '">' + image + '</button><div class="card-body"><h3><button class="title-btn" data-open="' + escapeHtml(item.id) + '">' + escapeHtml(item.title) + '</button></h3>' + desc + '<div class="card-actions">' + button + '<a href="' + escapeHtml(item.url) + '" target="_blank" rel="noopener">View on CharHub ↗</a></div></div></article>';
+}
+function renderCards(items, target, mode) {
+  target.innerHTML = items.length ? items.map(item => cardMarkup(item, mode)).join("") : '<div class="empty">No saved characters yet.</div>';
+}
+async function showLibrary() {
+  const items = await getAllSaved();
+  items.sort((a,b) => b.savedAt - a.savedAt);
+  $("savedCount").textContent = items.length;
+  $("libraryEmpty").hidden = items.length > 0;
+  renderCards(items, $("libraryResults"), "library");
+}
+async function refreshCount() {
+  $("savedCount").textContent = (await getAllSaved()).length;
+}
+async function showDetail(id, from = "discover") {
+  const known = [...lastCards, ...(await getAllSaved())].find(x => x.id === id);
+  const url = known?.url || HUB + "/characters/" + encodeURIComponent(id);
+  $("detailView").hidden = false;
+  $("discoverView").hidden = true;
+  $("libraryView").hidden = true;
+  $("detailContent").innerHTML = '<div class="status">Loading character details…</div>';
+  try {
+    const html = await fetchPage(url);
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const meta = selector => doc.querySelector(selector)?.content?.trim() || "";
+    const title = doc.querySelector("h1")?.textContent?.trim() || meta('meta[property="og:title"]') || known?.title || "Character";
+    const description = meta('meta[property="og:description"]') || doc.querySelector("main p")?.textContent?.trim() || known?.description || "";
+    const image = meta('meta[property="og:image"]') || known?.image || "";
+    const text = doc.body.innerText || "";
+    const creatorMatch = text.match(/(?:by|creator)\s+([^\n]+)/i);
+    const item = {...known, id, title, description, image, creator:creatorMatch?.[1]?.trim() || known?.creator || "", url};
+    const tags = [...doc.querySelectorAll('a[href*="tag"],[class*="tag"],[class*="Tag"]')].map(x => x.textContent.trim()).filter(x => x && x.length < 50).slice(0,20);
+    item.tags = [...new Set([...(known?.tags || []), ...tags])];
+    const saved = await getSaved(id);
+    $("detailContent").innerHTML = '<div class="detail-layout">' + (image ? '<img class="detail-image" src="' + escapeHtml(image) + '" alt="">' : '<div class="detail-image blank">✦</div>') + '<div class="detail-copy"><p class="eyebrow">CHARHUB CHARACTER</p><h1>' + escapeHtml(title) + '</h1>' + (item.creator ? '<p class="creator">by ' + escapeHtml(item.creator) + '</p>' : '') + '<p class="description">' + escapeHtml(description || "No public description was found.") + '</p>' + (item.tags.length ? '<div class="tags">' + item.tags.map(t => '<span>' + escapeHtml(t) + '</span>').join("") + '</div>' : '') + '<div class="detail-actions"><button id="detailSave" class="primary">' + (saved ? "Saved ✓" : "＋ Save to my characters") + '</button><a class="secondary" href="' + escapeHtml(url) + '" target="_blank" rel="noopener">Open on CharHub ↗</a></div><p class="fine-print">This saves the public information available on this page. It does not retrieve private prompts, hidden character definitions, or chat history.</p></div></div>';
+    $("detailSave").addEventListener("click", async () => {
+      if (await getSaved(id)) await deleteSaved(id); else await putSaved(item);
+      await refreshCount();
+      $("detailSave").textContent = await getSaved(id) ? "Saved ✓" : "＋ Save to my characters";
+    });
+  } catch (error) {
+    $("detailContent").innerHTML = '<div class="empty error">Could not load this character directly. ' + escapeHtml(error?.message || "The browser request may be blocked by CORS.") + '<p><a href="' + escapeHtml(url) + '" target="_blank" rel="noopener">Open the character on CharHub.ai ↗</a></p></div>';
+  }
+}
+function switchView(view) {
+  currentView = view;
+  $("discoverView").hidden = view !== "discover";
+  $("libraryView").hidden = view !== "library";
+  $("detailView").hidden = true;
+  document.querySelectorAll(".nav-btn").forEach(btn => btn.classList.toggle("active", btn.dataset.view === view));
+  if (view === "library") showLibrary();
+}
+document.addEventListener("click", async event => {
+  const open = event.target.closest("[data-open]");
+  if (open) return showDetail(open.dataset.open);
+  const save = event.target.closest("[data-save]");
+  if (save) {
+    const item = lastCards.find(x => x.id === save.dataset.save);
+    if (item) { await putSaved(item); await refreshCount(); save.textContent = "Saved ✓"; save.disabled = true; }
+  }
+  const remove = event.target.closest("[data-remove]");
+  if (remove) { await deleteSaved(remove.dataset.remove); showLibrary(); refreshCount(); }
 });
+document.querySelectorAll(".nav-btn").forEach(btn => btn.addEventListener("click", () => switchView(btn.dataset.view)));
+$("searchForm").addEventListener("submit", event => {
+  event.preventDefault();
+  currentQuery = $("searchInput").value.trim();
+  nextPage = 1;
+  $("sectionTitle").textContent = currentQuery ? 'Results for “' + currentQuery + '”' : "Popular characters";
+  loadCharacters(false);
+});
+$("reloadBtn").addEventListener("click", () => { nextPage = 1; loadCharacters(false); });
+$("loadMore").addEventListener("click", () => { nextPage++; loadCharacters(true); });
+$("backBtn").addEventListener("click", () => switchView(currentView));
+$("exportBtn").addEventListener("click", async () => {
+  const data = await getAllSaved();
+  const blob = new Blob([JSON.stringify({format:"charshelf-export",version:1,characters:data},null,2)], {type:"application/json"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a"); a.href = url; a.download = "charshelf-characters.json"; a.click(); URL.revokeObjectURL(url);
+});
+$("importBtn").addEventListener("click", () => $("importFile").click());
+$("importFile").addEventListener("change", async () => {
+  const file = $("importFile").files?.[0]; if (!file) return;
+  try {
+    const parsed = JSON.parse(await file.text());
+    const items = Array.isArray(parsed) ? parsed : parsed.characters;
+    if (!Array.isArray(items)) throw new Error("This JSON file does not contain a characters array.");
+    for (const item of items) if (item?.id && item?.title) await putSaved(item);
+    await showLibrary();
+  } catch (error) { alert("Import failed: " + error.message); }
+  $("importFile").value = "";
+});
+(async () => {
+  try { await openDB(); await refreshCount(); await loadCharacters(false); }
+  catch (error) { setStatus("Local browser storage is unavailable: " + error.message, "error"); }
+})();
