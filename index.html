@@ -7,7 +7,7 @@
   <meta name="description" content="Browse public CharHub characters and keep your collection in your browser.">
   <title>CharShelf · CharHub browser</title>
   <link rel="stylesheet" href="./styles.css?v=20270102-6">
-  <script type="module" src="./app.js?v=20270102-7"></script>
+  <script type="module" src="./app.js?v=20270102-8"></script>
 </head>
 <body>
   <div class="shell">
@@ -26,7 +26,7 @@
         <form id="searchForm" class="search">
           <span aria-hidden="true">⌕</span><input id="searchInput" type="search" placeholder="Search CharHub characters…" autocomplete="off" aria-label="Search characters"><button type="submit">Search all</button><button id="stopSearch" type="button" class="stop-search" hidden>Stop</button>
         </form>
-        <div class="toolbar"><div><h2 id="sectionTitle">Popular characters</h2><p id="sectionHint">Public listings from CharHub.ai</p></div><button id="reloadBtn" class="quiet">Refresh ↻</button></div>
+        <div class="toolbar"><div><h2 id="sectionTitle">Popular characters</h2><p id="sectionHint">Public listings from CharHub.ai</p></div><div class="toolbar-actions"><label class="nsfw-toggle"><input id="showNSFW" type="checkbox" checked> <span>Show NSFW</span></label><button id="reloadBtn" class="quiet">Refresh ↻</button></div></div>
         <div class="proxy-config"><label for="proxyInput">Cloudflare Worker URL</label><div class="proxy-row"><input id="proxyInput" type="url" placeholder="https://charshelf-proxy.your-subdomain.workers.dev" autocomplete="url"><button id="saveProxyBtn" type="button">Connect</button></div><span id="proxyStatus" class="proxy-status">Deploy worker.js from this repository, then paste its URL here. Saved only in this browser.</span></div>
         <div id="status" class="status" role="status">Waiting for proxy…</div>
         <div id="results" class="cards"></div>
