@@ -7,6 +7,7 @@ let nextPage = 1;
 let currentView = "discover";
 let lastCards = [];
 let proxyBase = localStorage.getItem("charshelf-proxy-url") || "";
+let showNSFW = localStorage.getItem("charshelf-show-nsfw") !== "false";
 let totalPages = 1;
 let stopCatalogSearch = false;
 let searchGeneration = 0;
@@ -142,6 +143,7 @@ async function fetchPage(url) {
   endpoint.search = "";
   endpoint.hash = "";
   endpoint.searchParams.set("path", target.pathname);
+  if (showNSFW) endpoint.searchParams.set("show_nsfw", "1");
   for (const key of ["search", "page"]) {
     const value = target.searchParams.get(key);
     if (value) endpoint.searchParams.set(key, value);
@@ -309,6 +311,14 @@ $("reloadBtn").addEventListener("click", () => { currentQuery = ""; $("searchInp
 $("loadMore").addEventListener("click", () => { nextPage++; loadCharacters(true); });
 $("backBtn").addEventListener("click", () => switchView(currentView));
 $("proxyInput").value = proxyBase;
+$("showNSFW").checked = showNSFW;
+$("showNSFW").addEventListener("change", () => {
+  showNSFW = $("showNSFW").checked;
+  localStorage.setItem("charshelf-show-nsfw", String(showNSFW));
+  nextPage = 1;
+  if (currentQuery) searchEntireCatalog(currentQuery);
+  else loadCharacters(false);
+});
 $("saveProxyBtn").addEventListener("click", () => {
   const value = $("proxyInput").value.trim();
   try {
