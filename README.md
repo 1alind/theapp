@@ -1,37 +1,38 @@
 # CharShelf
 
-A static browser app for browsing public character pages on [CharHub.ai](https://charhub.ai/) and keeping a personal collection in IndexedDB.
+A browser-based catalogue browser for public CharHub.ai characters, with a local IndexedDB library.
 
 ## Features
 
-- Reads public CharHub discover and character pages through a small Cloudflare Worker proxy.
-- Saves public page metadata to this browser only.
-- Local library with remove, JSON export, and JSON import.
-- No CharHub login, app account, database, or server-side user library.
+- Browse CharHub's public catalogue page by page.
+- Search all catalogue pages by character name, description, or creator.
+- Save public character metadata locally, with JSON import/export.
+- No CharHub login, app account, or server-side character library.
 
 ## Deploy the proxy
 
-1. Sign in to the Cloudflare dashboard and open **Workers & Pages**.
-2. Create a Worker named `charshelf-proxy`.
-3. Replace its starter code with the contents of `worker.js` in this repository.
-4. Deploy it. The Worker URL will look like `https://charshelf-proxy.<your-subdomain>.workers.dev`.
-5. Open [CharShelf](https://1alind.github.io/theapp/), paste that URL into **Cloudflare Worker URL**, and press **Connect**.
+1. In Cloudflare, open **Workers & Pages** and create a Worker.
+2. Paste the contents of `worker.js` into the Worker editor.
+3. Deploy it and copy its `.workers.dev` URL.
+4. Open [CharShelf](https://1alind.github.io/theapp/), paste the Worker URL into the Cloudflare Worker URL field, and connect.
 
-You can also deploy from a local clone with Wrangler: `npx wrangler deploy`. The included `wrangler.toml` is already configured.
+For Wrangler deployment, run `npx wrangler deploy` from this folder.
 
-## Proxy scope and privacy
+## Search and pagination
 
-- The Worker only fetches the CharHub discover page and public URLs matching `/characters/<id>`. It cannot proxy arbitrary websites or accept POST requests.
-- It does not forward your CharHub cookies, login, or credentials. Use it only for public pages.
-- The Worker is publicly reachable, but CORS allows the CharShelf GitHub Pages origin and localhost development origins only.
-- It caches public HTML responses for 60 seconds.
-- Saved character data stays in the current browser's IndexedDB. It is not sent to the Worker or stored by this app.
-- The proxy only solves browser cross-origin access. It does not guarantee CharHub's current search query format or page markup will remain unchanged.
+CharShelf reads the public catalogue's numbered pages through the Worker. Search checks the pages one by one using two concurrent requests, and reports progress. It can take a little while because it scans the catalogue rather than relying on an undocumented search endpoint. Use **Stop** to cancel.
+
+## Privacy
+
+- The Worker fetches only public CharHub discover and character pages.
+- It does not forward CharHub cookies, account credentials, or private data.
+- The Worker only allows requests from the CharShelf GitHub Pages origin and local development origins.
+- Saved records stay in this browser's IndexedDB. They are not uploaded to the Worker.
 
 ## Files
 
-- `index.html` - page structure and proxy URL setting
+- `index.html` - page structure
 - `styles.css` - responsive interface
-- `app.js` - proxy requests, page parsing, and local library
+- `app.js` - catalogue pagination, full-catalogue search, and local library
 - `worker.js` - restricted Cloudflare Worker proxy
-- `wrangler.toml` - Wrangler deployment configuration
+- `wrangler.toml` - deployment configuration
