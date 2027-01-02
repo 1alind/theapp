@@ -4,3 +4,5 @@
 
 .toolbar-actions{display:flex;align-items:center;gap:10px}.nsfw-toggle{display:flex;align-items:center;gap:7px;color:#e5d8f8;font-size:11px;cursor:pointer;white-space:nowrap}.nsfw-toggle input{accent-color:#a77ce9;width:15px;height:15px}
 @media(max-width:480px){.toolbar-actions{gap:6px}.nsfw-toggle{font-size:10px}}
+
+.search input{flex:1 1 0;width:0}.search input+input{border-left:1px solid var(--line);padding-left:13px}@media(max-width:620px){.search{height:auto;min-height:54px;flex-wrap:wrap;padding:9px 10px;gap:8px}.search>span{display:none}.search input{min-width:calc(50% - 10px);font-size:12px}.search input+input{padding-left:9px}.search button{flex:1}}
