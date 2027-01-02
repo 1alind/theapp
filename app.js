@@ -7,6 +7,9 @@ let nextPage = 1;
 let currentView = "discover";
 let lastCards = [];
 let proxyBase = localStorage.getItem("charshelf-proxy-url") || "";
+let totalPages = 1;
+let stopCatalogSearch = false;
+let searchGeneration = 0;
 
 function setStatus(message, kind = "") {
   const el = $("status");
@@ -44,19 +47,72 @@ function parseCards(html, base = HUB) {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const found = new Map();
   for (const a of doc.querySelectorAll('a[href*="/characters/"]')) {
-    const url = new URL(a.getAttribute("href"), base);
-    const match = url.pathname.match(/^\/characters\/([^/?#]+)/);
+    let url;
+    try { url = new URL(a.getAttribute("href"), base); } catch { continue; }
+    const match = url.pathname.match(/^\\/characters\\/([^/?#]+)/);
     if (!match) continue;
     const id = match[1];
     if (found.has(id)) continue;
-    const card = a.closest("article,li,[class*='card'],[class*='Card']") || a;
+
+    let card = a;
+    let node = a;
+    for (let depth = 0; depth < 6 && node?.parentElement; depth++) {
+      node = node.parentElement;
+      const text = (node.innerText || node.textContent || "").trim();
+      if (node.querySelector("img") && text.length > 25 && text.length < 5000) card = node;
+      if (node.matches("article,li") || /character|card|listing/i.test(String(node.className || ""))) {
+        if (text.length > 25) { card = node; break; }
+      }
+    }
+
+    const headings = [...card.querySelectorAll("h1,h2,h3,h4,[class*='title'],[class*='name']")];
+    const titleFromHeading = headings.map(x => (x.innerText || x.textContent || "").trim()).find(x => x && !/view character|chat/i.test(x));
     const img = card.querySelector("img");
-    const title = (a.innerText || a.textContent || img?.alt || "").trim().replace(/\s+/g," ");
-    const image = img?.getAttribute("src") || img?.getAttribute("data-src") || img?.getAttribute("srcset")?.split(",")[0]?.trim().split(" ")[0] || "";
-    if (!title && !image) continue;
-    found.set(id, {id, title:title || "Untitled character", url: HUB + "/characters/" + id, image: image ? new URL(image, base).href : "", description:"", creator:"", tags:[]});
+    const linkText = (a.getAttribute("aria-label") || a.getAttribute("title") || a.innerText || a.textContent || "").trim();
+    const title = titleFromHeading || (linkText && !/view character|chat/i.test(linkText) ? linkText : "") || img?.alt || "";
+    const imageNode = img || card.querySelector("picture img");
+    const rawImage = imageNode?.getAttribute("src") || imageNode?.getAttribute("data-src") || imageNode?.getAttribute("data-lazy-src") || imageNode?.getAttribute("srcset")?.split(",")[0]?.trim().split(" ")[0] || "";
+    let image = "";
+    try { if (rawImage) image = new URL(rawImage, base).href; } catch {}
+    const description = [...card.querySelectorAll("p,[class*='description'],[class*='summary']")]
+      .map(x => (x.innerText || x.textContent || "").trim())
+      .find(x => x.length > 25 && x !== title) || "";
+    const text = (card.innerText || card.textContent || "").replace(/\\s+/g," ").trim();
+    const creator = text.match(/@([a-zA-Z0-9_.-]+)/)?.[1] || "";
+    if (!title && !image && !description) continue;
+    found.set(id, {
+      id,
+      title: title || "Untitled character",
+      url: HUB + "/characters/" + id,
+      image,
+      description,
+      creator,
+      tags: []
+    });
   }
   return [...found.values()];
+}
+function getTotalPages(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  let maxPage = 1;
+  for (const a of doc.querySelectorAll('a[href*="page="]')) {
+    try {
+      const page = Number(new URL(a.href, HUB).searchParams.get("page"));
+      if (Number.isInteger(page) && page > maxPage && page < 10000) maxPage = page;
+    } catch {}
+  }
+  const text = doc.body.innerText || "";
+  const totalMatch = text.match(/([\\d,]+)\\s+characters?/i);
+  if (totalMatch) {
+    const total = Number(totalMatch[1].replace(/,/g,""));
+    if (total > 0) maxPage = Math.max(maxPage, Math.ceil(total / 20));
+  }
+  return maxPage;
+}
+function matchesQuery(item, query) {
+  const terms = query.toLocaleLowerCase().split(/\\s+/).filter(Boolean);
+  const haystack = [item.title,item.description,item.creator,...(item.tags || [])].join(" ").toLocaleLowerCase();
+  return terms.every(term => haystack.includes(term));
 }
 async function fetchPage(url) {
   if (!proxyBase) throw new Error("Add your Cloudflare Worker URL in the proxy field below.");
@@ -76,31 +132,74 @@ async function fetchPage(url) {
 }
 async function loadCharacters(append = false) {
   $("loadMore").hidden = true;
+  $("stopSearch").hidden = true;
   setStatus("Loading public characters from CharHub.ai…");
   const params = new URLSearchParams();
-  if (currentQuery) params.set("search", currentQuery);
   if (nextPage > 1) params.set("page", String(nextPage));
   const url = HUB + "/" + (params.toString() ? "?" + params.toString() : "");
   try {
     const html = await fetchPage(url);
     const items = parseCards(html);
+    totalPages = getTotalPages(html);
     if (!items.length) {
       if (!append) $("results").innerHTML = "";
-      setStatus("The page loaded, but no character cards could be read. CharHub may have changed its page structure.", "warning");
+      setStatus("The page loaded, but no character cards could be read. The page markup may have changed.", "warning");
       return;
     }
     lastCards = append ? [...lastCards, ...items.filter(x => !lastCards.some(y => y.id === x.id))] : items;
     renderCards(lastCards, $("results"), "discover");
-    setStatus("Showing " + lastCards.length + " public characters.", "success");
-    $("loadMore").hidden = items.length < 8;
+    setStatus("Page " + nextPage + " of " + totalPages + " · " + lastCards.length + " characters loaded.", "success");
+    $("loadMore").hidden = nextPage >= totalPages || items.length === 0;
   } catch (error) {
     if (!append) $("results").innerHTML = "";
-    setStatus("Could not read CharHub directly from this browser. " + (error?.message || "The request may be blocked by CharHub's CORS policy."), "error");
+    setStatus("Could not load CharHub. " + (error?.message || "Check the proxy connection."), "error");
     const note = document.createElement("p");
     note.className = "cors-note";
-    note.innerHTML = 'Check that your Cloudflare Worker is deployed and its URL is saved above. You can also <a href="https://charhub.ai/" target="_blank" rel="noopener">open CharHub.ai ↗</a>.';
+    note.innerHTML = 'Check that your Cloudflare Worker is deployed and its URL is saved above. <a href="https://charhub.ai/" target="_blank" rel="noopener">Open CharHub.ai ↗</a>';
     $("results").append(note);
   }
+}
+async function searchEntireCatalog(query) {
+  const generation = ++searchGeneration;
+  stopCatalogSearch = false;
+  $("loadMore").hidden = true;
+  $("stopSearch").hidden = false;
+  const results = new Map();
+  const seen = new Set();
+  const pages = Array.from({length:totalPages}, (_,i) => i + 1);
+  let completed = 0;
+  setStatus("Searching all " + totalPages + " catalogue pages…");
+  const worker = async () => {
+    while (pages.length && !stopCatalogSearch && generation === searchGeneration) {
+      const page = pages.shift();
+      if (!page) return;
+      try {
+        const params = new URLSearchParams();
+        if (page > 1) params.set("page", String(page));
+        const html = await fetchPage(HUB + "/" + (params.toString() ? "?" + params.toString() : ""));
+        const items = parseCards(html);
+        for (const item of items) {
+          if (seen.has(item.id)) continue;
+          seen.add(item.id);
+          if (matchesQuery(item, query)) results.set(item.id, item);
+        }
+      } catch (error) {
+        console.warn("Catalogue page " + page + " failed:", error);
+      }
+      completed++;
+      setStatus("Searching catalogue… " + completed + "/" + totalPages + " pages · " + results.size + " matches found.");
+      if (completed % 4 === 0) await new Promise(resolve => setTimeout(resolve, 180));
+    }
+  };
+  await Promise.all([worker(),worker()]);
+  if (generation !== searchGeneration) return;
+  lastCards = [...results.values()];
+  renderCards(lastCards, $("results"), "discover");
+  $("stopSearch").hidden = true;
+  $("loadMore").hidden = true;
+  if (stopCatalogSearch) setStatus("Search stopped · " + completed + "/" + totalPages + " pages checked · " + lastCards.length + " matches.", "warning");
+  else setStatus("Search complete · checked " + completed + " pages · found " + lastCards.length + " matches.", "success");
+  if (!lastCards.length) $("results").innerHTML = '<div class="empty">No matching characters found in the catalogue.</div>';
 }
 function cardMarkup(item, mode) {
   const image = item.image ? '<img loading="lazy" src="' + escapeHtml(item.image) + '" alt="">' : '<div class="no-image">✦</div>';
@@ -171,14 +270,22 @@ document.addEventListener("click", async event => {
   if (remove) { await deleteSaved(remove.dataset.remove); showLibrary(); refreshCount(); }
 });
 document.querySelectorAll(".nav-btn").forEach(btn => btn.addEventListener("click", () => switchView(btn.dataset.view)));
-$("searchForm").addEventListener("submit", event => {
+$("searchForm").addEventListener("submit", async event => {
   event.preventDefault();
   currentQuery = $("searchInput").value.trim();
   nextPage = 1;
-  $("sectionTitle").textContent = currentQuery ? 'Results for “' + currentQuery + '”' : "Popular characters";
-  loadCharacters(false);
+  $("sectionTitle").textContent = currentQuery ? 'Search: “' + currentQuery + '”' : "Popular characters";
+  if (!currentQuery) {
+    await loadCharacters(false);
+    return;
+  }
+  await searchEntireCatalog(currentQuery);
 });
-$("reloadBtn").addEventListener("click", () => { nextPage = 1; loadCharacters(false); });
+$("stopSearch").addEventListener("click", () => {
+  stopCatalogSearch = true;
+  $("stopSearch").hidden = true;
+});
+$("reloadBtn").addEventListener("click", () => { currentQuery = ""; $("searchInput").value = ""; $("sectionTitle").textContent = "Popular characters"; nextPage = 1; loadCharacters(false); });
 $("loadMore").addEventListener("click", () => { nextPage++; loadCharacters(true); });
 $("backBtn").addEventListener("click", () => switchView(currentView));
 $("proxyInput").value = proxyBase;
