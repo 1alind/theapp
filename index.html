@@ -2,80 +2,46 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7f7f5">
-  <meta name="description" content="Remove image backgrounds privately in your browser. Replace them with pure white and download a PNG.">
-  <title>WhiteCut · Private background remover</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#111018">
+  <meta name="description" content="Browse public CharHub characters and keep your collection in your browser.">
+  <title>CharShelf · CharHub browser</title>
   <link rel="stylesheet" href="./styles.css">
-  <script type="importmap">
-    { "imports": { "@huggingface/transformers": "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.1" } }
-  </script>
-  <script type="module" src="./app.js?v=20261230-2"></script>
+  <script type="module" src="./app.js?v=20270102-1"></script>
 </head>
 <body>
-  <main class="shell">
+  <div class="shell">
     <header class="topbar">
-      <a class="brand" href="./" aria-label="WhiteCut home"><span class="brand-mark">W</span><span>whitecut</span></a>
-      <span class="privacy"><span class="privacy-dot"></span> Runs on your device</span>
+      <a class="brand" href="./"><span class="brand-icon">C</span><span>charshelf</span></a>
+      <nav><button class="nav-btn active" data-view="discover">Discover</button><button class="nav-btn" data-view="library">My characters <span id="savedCount">0</span></button></nav>
+      <a class="hub-link" href="https://charhub.ai/" target="_blank" rel="noopener">CharHub ↗</a>
     </header>
-
-    <section class="intro">
-      <p class="eyebrow">PRIVATE IMAGE TOOL</p>
-      <h1>One image.<br><span>Clean white background.</span></h1>
-      <p class="subhead">Remove the background from product photos and save a crisp PNG. Your image stays on this device.</p>
-    </section>
-
-    <section class="workspace" aria-label="Background remover">
-      <div id="dropzone" class="dropzone">
-        <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp,image/avif" hidden>
-        <div class="upload-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15.5v3A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </div>
-        <h2>Drop an image here</h2>
-        <p>or choose a file from your device</p>
-        <button id="chooseBtn" class="button button-dark" type="button">Choose image</button>
-        <span class="file-note">JPG, PNG, WEBP or AVIF · Up to 20 MB</span>
-      </div>
-
-      <div id="editor" class="editor" hidden>
-        <div class="preview-grid">
-          <article class="preview-card">
-            <div class="preview-heading"><span>Original</span><span id="originalSize" class="muted"></span></div>
-            <div class="preview-frame"><img id="originalPreview" alt="Original image preview"></div>
-          </article>
-          <article class="preview-card">
-            <div class="preview-heading"><span>White background</span><span id="resultLabel" class="muted">Not processed</span></div>
-            <div class="preview-frame result-frame" id="resultFrame">
-              <div id="resultPlaceholder" class="placeholder">Your result will appear here</div>
-              <img id="resultPreview" alt="Image with white background" hidden>
-            </div>
-          </article>
-        </div>
-        <div class="actions">
-          <button id="processBtn" class="button button-dark" type="button">Remove background</button>
-          <button id="downloadBtn" class="button button-light" type="button" disabled>Download PNG</button>
-          <button id="resetBtn" class="text-button" type="button">Choose another</button>
-        </div>
-      </div>
-
-      <div id="progressPanel" class="progress-panel" hidden aria-live="polite">
-        <div class="progress-top"><strong id="statusText">Preparing model…</strong><span id="progressText">Please keep this tab open</span></div>
-        <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
-        <p id="statusDetail" class="status-detail">The high-quality model downloads once and may be cached by your browser.</p>
-      </div>
-      <p id="errorMessage" class="error-message" role="alert" hidden></p>
-    </section>
-
-    <footer class="footer">
-      <div><strong>Private by design.</strong> Your photo is processed locally. It is never uploaded for background removal.</div>
-      <div class="footer-meta">
-        <div>BiRefNet · MIT model license</div>
-        <div class="model-storage">
-          <span id="modelStorageStatus" aria-live="polite">Checking model storage…</span>
-          <button id="deleteModelBtn" class="text-button storage-button" type="button" disabled>Delete downloaded model</button>
-        </div>
-      </div>
-    </footer>
-  </main>
+    <main>
+      <section class="hero">
+        <p class="eyebrow">YOUR LOCAL CHARACTER LIBRARY</p>
+        <h1>Find your <span>next character.</span></h1>
+        <p>Browse public characters from CharHub.ai and keep a personal collection on this device.</p>
+      </section>
+      <section id="discoverView" class="view">
+        <form id="searchForm" class="search">
+          <span aria-hidden="true">⌕</span><input id="searchInput" type="search" placeholder="Search CharHub characters…" autocomplete="off" aria-label="Search characters"><button type="submit">Search</button>
+        </form>
+        <div class="toolbar"><div><h2 id="sectionTitle">Popular characters</h2><p id="sectionHint">Public listings from CharHub.ai</p></div><button id="reloadBtn" class="quiet">Refresh ↻</button></div>
+        <div id="status" class="status" role="status">Connecting to CharHub.ai…</div>
+        <div id="results" class="cards"></div>
+        <div class="load-more-wrap"><button id="loadMore" class="quiet" hidden>Load more</button></div>
+      </section>
+      <section id="libraryView" class="view" hidden>
+        <div class="toolbar"><div><h2>My characters</h2><p>Saved in this browser only. Nothing is uploaded.</p></div><div class="library-actions"><button id="exportBtn" class="quiet">Export JSON</button><button id="importBtn" class="quiet">Import JSON</button><input id="importFile" type="file" accept="application/json,.json" hidden></div></div>
+        <div id="libraryEmpty" class="empty">Your collection is empty. Save a character from Discover to add it here.</div>
+        <div id="libraryResults" class="cards"></div>
+      </section>
+      <section id="detailView" class="detail-view" hidden>
+        <button id="backBtn" class="quiet back">← Back</button>
+        <div id="detailContent"></div>
+      </section>
+    </main>
+    <footer><span>CharShelf is an independent browser tool, not affiliated with CharHub.ai.</span><span>Saved data stays in this browser.</span></footer>
+  </div>
 </body>
 </html>
