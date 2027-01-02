@@ -187,7 +187,7 @@ $("saveProxyBtn").addEventListener("click", () => {
   try {
     const parsed = new URL(value);
     if (parsed.protocol !== "https:") throw new Error("Use an HTTPS Worker URL.");
-    proxyBase = parsed.origin + parsed.pathname.replace(/\\/$/, "");
+    proxyBase = parsed.origin + (parsed.pathname.endsWith("/") ? parsed.pathname.slice(0, -1) : parsed.pathname);
     localStorage.setItem("charshelf-proxy-url", proxyBase);
     $("proxyStatus").textContent = "Proxy URL saved.";
     $("proxyStatus").className = "proxy-status success";
