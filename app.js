@@ -77,7 +77,21 @@ function parseCards(html, base = HUB) {
     const linkText = (a.getAttribute("aria-label") || a.getAttribute("title") || a.innerText || a.textContent || "").trim();
     const title = (linkText && !/view character|chat/i.test(linkText) ? linkText : "") || titleFromHeading || img?.alt || "";
     const imageNode = img || card.querySelector("picture img");
-    const rawImage = imageNode?.getAttribute("src") || imageNode?.getAttribute("data-src") || imageNode?.getAttribute("data-lazy-src") || imageNode?.getAttribute("srcset")?.split(",")[0]?.trim().split(" ")[0] || "";
+    const srcset = imageNode?.getAttribute("srcset") || imageNode?.getAttribute("data-srcset") || "";
+    const largestSrcsetImage = srcset.split(",").map(candidate => {
+      const parts = candidate.trim().split(/\\s+/);
+      const descriptor = parts[1] || "1x";
+      const amount = Number.parseFloat(descriptor);
+      const score = descriptor.endsWith("w") ? amount : descriptor.endsWith("x") ? amount * 10000 : 0;
+      return {url:parts[0],score};
+    }).sort((x,y) => y.score - x.score)[0]?.url || "";
+    const rawImage = imageNode?.getAttribute("data-original") ||
+      imageNode?.getAttribute("data-full") ||
+      imageNode?.getAttribute("data-image") ||
+      imageNode?.getAttribute("data-lazy-src") ||
+      largestSrcsetImage ||
+      imageNode?.getAttribute("data-src") ||
+      imageNode?.getAttribute("src") || "";
     let image = "";
     try { if (rawImage) image = new URL(rawImage, base).href; } catch {}
     const description = [...card.querySelectorAll("p,[class*='description'],[class*='summary']")]
