@@ -49,7 +49,7 @@ function parseCards(html, base = HUB) {
   for (const a of doc.querySelectorAll('a[href*="/characters/"]')) {
     let url;
     try { url = new URL(a.getAttribute("href"), base); } catch { continue; }
-    const match = url.pathname.match(/^\\/characters\\/([^/?#]+)/);
+    const match = url.pathname.match(/^\/characters\/([^/?#]+)/);
     if (!match) continue;
     const id = match[1];
     if (found.has(id)) continue;
@@ -77,7 +77,7 @@ function parseCards(html, base = HUB) {
     const description = [...card.querySelectorAll("p,[class*='description'],[class*='summary']")]
       .map(x => (x.innerText || x.textContent || "").trim())
       .find(x => x.length > 25 && x !== title) || "";
-    const text = (card.innerText || card.textContent || "").replace(/\\s+/g," ").trim();
+    const text = (card.innerText || card.textContent || "").replace(/\s+/g," ").trim();
     const creator = text.match(/@([a-zA-Z0-9_.-]+)/)?.[1] || "";
     if (!title && !image && !description) continue;
     found.set(id, {
@@ -102,7 +102,7 @@ function getTotalPages(html) {
     } catch {}
   }
   const text = doc.body.innerText || "";
-  const totalMatch = text.match(/([\\d,]+)\\s+characters?/i);
+  const totalMatch = text.match(/([\d,]+)\s+characters?/i);
   if (totalMatch) {
     const total = Number(totalMatch[1].replace(/,/g,""));
     if (total > 0) maxPage = Math.max(maxPage, Math.ceil(total / 20));
@@ -110,7 +110,7 @@ function getTotalPages(html) {
   return maxPage;
 }
 function matchesQuery(item, query) {
-  const terms = query.toLocaleLowerCase().split(/\\s+/).filter(Boolean);
+  const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const haystack = [item.title,item.description,item.creator,...(item.tags || [])].join(" ").toLocaleLowerCase();
   return terms.every(term => haystack.includes(term));
 }
