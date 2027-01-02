@@ -6,6 +6,7 @@ let currentQuery = "";
 let nextPage = 1;
 let currentView = "discover";
 let lastCards = [];
+let proxyBase = localStorage.getItem("charshelf-proxy-url") || "";
 
 function setStatus(message, kind = "") {
   const el = $("status");
@@ -58,8 +59,19 @@ function parseCards(html, base = HUB) {
   return [...found.values()];
 }
 async function fetchPage(url) {
-  const response = await fetch(url, {headers:{"Accept":"text/html"}});
-  if (!response.ok) throw new Error("CharHub returned HTTP " + response.status + ".");
+  if (!proxyBase) throw new Error("Add your Cloudflare Worker URL in the proxy field below.");
+  const target = new URL(url);
+  if (target.origin !== HUB) throw new Error("Only CharHub pages are supported.");
+  const endpoint = new URL(proxyBase);
+  endpoint.search = "";
+  endpoint.hash = "";
+  endpoint.searchParams.set("path", target.pathname);
+  for (const key of ["search", "page"]) {
+    const value = target.searchParams.get(key);
+    if (value) endpoint.searchParams.set(key, value);
+  }
+  const response = await fetch(endpoint.toString(), {headers:{"Accept":"text/html"}});
+  if (!response.ok) throw new Error("Proxy returned HTTP " + response.status + ": " + (await response.text()).slice(0,180));
   return response.text();
 }
 async function loadCharacters(append = false) {
@@ -86,7 +98,7 @@ async function loadCharacters(append = false) {
     setStatus("Could not read CharHub directly from this browser. " + (error?.message || "The request may be blocked by CharHub's CORS policy."), "error");
     const note = document.createElement("p");
     note.className = "cors-note";
-    note.innerHTML = 'You can still open CharHub in a new tab. A direct browser connection is required for live results; this version does not use a proxy. <a href="https://charhub.ai/" target="_blank" rel="noopener">Open CharHub.ai ↗</a>';
+    note.innerHTML = 'Check that your Cloudflare Worker is deployed and its URL is saved above. You can also <a href="https://charhub.ai/" target="_blank" rel="noopener">open CharHub.ai ↗</a>.';
     $("results").append(note);
   }
 }
@@ -169,6 +181,23 @@ $("searchForm").addEventListener("submit", event => {
 $("reloadBtn").addEventListener("click", () => { nextPage = 1; loadCharacters(false); });
 $("loadMore").addEventListener("click", () => { nextPage++; loadCharacters(true); });
 $("backBtn").addEventListener("click", () => switchView(currentView));
+$("proxyInput").value = proxyBase;
+$("saveProxyBtn").addEventListener("click", () => {
+  const value = $("proxyInput").value.trim();
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== "https:") throw new Error("Use an HTTPS Worker URL.");
+    proxyBase = parsed.origin + parsed.pathname.replace(/\\/$/, "");
+    localStorage.setItem("charshelf-proxy-url", proxyBase);
+    $("proxyStatus").textContent = "Proxy URL saved.";
+    $("proxyStatus").className = "proxy-status success";
+    nextPage = 1;
+    loadCharacters(false);
+  } catch (error) {
+    $("proxyStatus").textContent = error.message || "Enter a valid HTTPS URL.";
+    $("proxyStatus").className = "proxy-status error";
+  }
+});
 $("exportBtn").addEventListener("click", async () => {
   const data = await getAllSaved();
   const blob = new Blob([JSON.stringify({format:"charshelf-export",version:1,characters:data},null,2)], {type:"application/json"});
@@ -188,6 +217,6 @@ $("importFile").addEventListener("change", async () => {
   $("importFile").value = "";
 });
 (async () => {
-  try { await openDB(); await refreshCount(); await loadCharacters(false); }
+  try { await openDB(); await refreshCount(); if (proxyBase) { $("proxyInput").value = proxyBase; loadCharacters(false); } else { setStatus("Deploy the Cloudflare Worker, then paste its URL below to load CharHub."); } }
   catch (error) { setStatus("Local browser storage is unavailable: " + error.message, "error"); }
 })();
